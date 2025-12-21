@@ -1,3 +1,8 @@
+# -*- coding: utf-8 -*-
+"""
+Updated for New C Protocol (Packet 1, 2, 3)
+"""
+
 import sys
 import struct
 import serial
@@ -5,15 +10,14 @@ import serial.tools.list_ports
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QHBoxLayout, QLabel, QComboBox, QPushButton, 
                              QGroupBox, QGridLayout, QTabWidget, QDoubleSpinBox, 
-                             QMessageBox)
+                             QFrame, QSizePolicy, QSpacerItem)
 from PyQt5.QtCore import QThread, pyqtSignal, Qt
 
 # --- İletişim Protokolü Tanımları ---
-HEADER_1 = 0x46  # 'F'
-HEADER_2 = 0x43  # 'C'
-PACKET_SIZE = 20 # STM32 C kodundaki toplam dizi boyutu
+HEADER_1 = 0x46
+HEADER_2 = 0x43
+PACKET_SIZE = 20
 
-# PID ID'leri
 PID_IDS = {
     0: "Roll Rate",
     1: "Pitch Rate",
@@ -22,6 +26,97 @@ PID_IDS = {
     4: "North Rate",
     5: "East Rate"
 }
+
+# --- STİL DOSYASI (Modern Dark Theme) ---
+STYLESHEET = """
+QMainWindow {
+    background-color: #1e1e2e;
+}
+QWidget {
+    color: #cdd6f4;
+    font-family: 'Segoe UI', 'Roboto', sans-serif;
+    font-size: 14px;
+}
+QGroupBox {
+    border: 2px solid #313244;
+    border-radius: 8px;
+    margin-top: 25px;
+    font-weight: bold;
+    color: #89b4fa;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    padding: 0 10px;
+    background-color: #1e1e2e;
+}
+QLabel {
+    color: #a6adc8;
+}
+QPushButton {
+    background-color: #313244;
+    border: 1px solid #45475a;
+    border-radius: 6px;
+    color: #fff;
+    padding: 8px 16px;
+    font-weight: bold;
+}
+QPushButton:hover {
+    background-color: #45475a;
+    border-color: #585b70;
+}
+QPushButton:pressed {
+    background-color: #1e1e2e;
+}
+QPushButton#connectBtn[checked="true"] {
+    background-color: #f38ba8;
+    border-color: #eba0ac;
+    color: #11111b;
+}
+QPushButton#connectBtn[checked="false"] {
+    background-color: #a6e3a1;
+    border-color: #94e2d5;
+    color: #11111b;
+}
+QPushButton#actionBtn {
+    background-color: #89b4fa;
+    color: #1e1e2e;
+}
+QComboBox {
+    background-color: #181825;
+    border: 1px solid #313244;
+    border-radius: 5px;
+    padding: 5px;
+    color: #cdd6f4;
+}
+QDoubleSpinBox {
+    background-color: #181825;
+    border: 1px solid #45475a;
+    border-radius: 5px;
+    padding: 4px;
+    color: #f5c2e7;
+    font-family: 'Consolas', monospace;
+    font-weight: bold;
+}
+QTabWidget::pane {
+    border: 1px solid #313244;
+    background: #1e1e2e;
+    border-radius: 5px;
+}
+QTabBar::tab {
+    background: #313244;
+    color: #a6adc8;
+    padding: 8px 20px;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    margin-right: 2px;
+}
+QTabBar::tab:selected {
+    background: #89b4fa;
+    color: #1e1e2e;
+    font-weight: bold;
+}
+"""
 
 class SerialWorker(QThread):
     telemetry_received = pyqtSignal(dict)
@@ -47,23 +142,20 @@ class SerialWorker(QThread):
         self.connection_status.emit(False, "Bağlantı Kesildi")
 
     def send_packet(self, payload_without_header):
-        """Header ekler, Checksum hesaplar ve gönderir"""
         packet = bytearray([HEADER_1, HEADER_2]) + bytearray(payload_without_header)
-        
-        # 19 byte'a tamamla (Checksum öncesi padding)
         current_len = len(packet)
         if current_len < 19:
             packet += b'\x00' * (19 - current_len)
         elif current_len > 19:
             packet = packet[:19]
-
-        # Checksum Hesapla (C kodu: 0xff - sum(bytes))
+        
+        # Checksum hesaplama: 0xFF - sum(bytes[0:19])
         chksum = 0xFF
         for b in packet:
             chksum -= b
-            chksum &= 0xFF # 8-bit overflow koruması
-        
+            chksum &= 0xFF
         packet.append(chksum)
+        
         try:
             if self.ser and self.ser.is_open:
                 self.ser.write(packet)
@@ -71,31 +163,28 @@ class SerialWorker(QThread):
             print(f"Yazma Hatası: {e}")
 
     def send_pid_update(self, pid_id, p, i, d, e):
-        # Payload: ID + P + I + D + E (1 + 4 + 4 + 4 + 4 = 17 byte)
-        # 17 byte payload + 2 byte header = 19 byte (Checksum hariç tam doluyor)
+        # Payload size must be handled carefully, assumed generic float structure here
         payload = struct.pack('<Bffff', pid_id, p, i, d, e)
         self.send_packet(payload)
 
     def request_pid_read(self, pid_id):
-        # Payload: Command(0x10) + PID_ID (2 byte dolu, gerisi 0 ile dolacak)
+        # PID Okuma isteği
         payload = struct.pack('<BB15s', 0x10, pid_id, b'\x00'*15)
         self.send_packet(payload)
         
     def request_all_pids(self):
-        # PID ID 6: C kodunda switch-case içinde "tüm verileri gönder" seçeneği
-        self.request_pid_read(6)
+        self.request_pid_read(6) # Örnek ID
 
     def run(self):
         try:
             self.ser = serial.Serial(self.port, self.baud, timeout=0.1)
             self.is_running = True
-            self.connection_status.emit(True, f"Bağlandı: {self.port}")
+            self.connection_status.emit(True, f"CONNECTED: {self.port}")
         except Exception as e:
             self.connection_status.emit(False, str(e))
             return
 
         buffer = bytearray()
-        
         while self.is_running and self.ser.is_open:
             try:
                 if self.ser.in_waiting:
@@ -103,15 +192,15 @@ class SerialWorker(QThread):
                     buffer.extend(data)
                     
                     while len(buffer) >= PACKET_SIZE:
-                        # Header Kontrolü (0x46, 0x43)
+                        # Header Kontrolü
                         if buffer[0] != HEADER_1 or buffer[1] != HEADER_2:
-                            buffer.pop(0) # Senkronizasyon için 1 byte kaydır
+                            buffer.pop(0)
                             continue
                         
-                        # Tam paket boyutu kadar al
                         packet = buffer[:PACKET_SIZE]
                         
-                        # Checksum Doğrulama
+                        # Checksum Kontrolü (C koduyla uyumlu)
+                        # C Kodu: telemetry_tx_buf[19] = 0xff; for(i<19) buf[19] -= buf[i];
                         chksum = 0xFF
                         for i in range(19):
                             chksum -= packet[i]
@@ -119,71 +208,125 @@ class SerialWorker(QThread):
                         
                         if chksum == packet[19]:
                             self.parse_packet(packet)
-                            buffer = buffer[PACKET_SIZE:] # İşlenen paketi buffer'dan at
+                            buffer = buffer[PACKET_SIZE:]
                         else:
-                            # Checksum tutmazsa sadece header'ı sil, belki yanlış yerdeyiz
+                            # Hatalı checksum, bir byte kaydır
                             buffer.pop(0)
                 else:
                     self.msleep(5)
             except Exception as e:
-                print(f"Seri Port Hatası: {e}")
                 self.is_running = False
 
     def parse_packet(self, packet):
         packet_id = packet[2]
+        payload = packet[3:19] # 16 Bytes Payload
         
-        # Byte index 3'ten 19'a kadar (19 dahil değil) -> Tam 16 Byte veri alanı
-        payload = packet[3:19] 
-
         try:
-            # --- Paket 1: Uçuş Verileri (Roll, Pitch, Yaw, Alt, Channels) ---
+            # --- PACKET 1 (0x10): Attitude & Channels 1-4 ---
             if packet_id == 0x10:
-                # DÜZELTME BURADA YAPILDI
-                # Format: h(Roll), h(Pitch), H(Yaw), h(Alt), h(Ch1), h(Ch2), H(Ch3), h(Ch4)
-                # C kodundaki değişken sırası ve tiplerine tam uyumlu:
-                # short, short, ushort, short, short, short, ushort, short
-                # h=2, H=2. Toplam 8 adet. 8x2 = 16 Byte.
-                vals = struct.unpack('<hhHhhhHh', payload)
+                # Format: < (Little Endian)
+                # h (Roll short)
+                # h (Pitch short)
+                # H (Yaw unsigned short)
+                # h (Alt short)
+                # h (CH1), h (CH2), h (CH3), h (CH4)
+                vals = struct.unpack('<hhHhhhhh', payload)
                 
-                telemetry = {
+                self.telemetry_received.emit({
                     'roll': vals[0] / 100.0,
                     'pitch': vals[1] / 100.0,
                     'yaw': vals[2] / 100.0,
                     'altitude': vals[3] / 10.0,
-                    # Kanal hesaplamalarının tersi (C kodunda yapılan işlemin tersi)
-                    'ch1': (vals[4]),
-                    'ch2': (vals[5]),
+                    'ch1': vals[4],
+                    'ch2': vals[5],
                     'ch3': vals[6],
                     'ch4': vals[7]
-                }
-                self.telemetry_received.emit(telemetry)
+                })
 
-            # --- Paket 2: GPS ve Durum ---
+            # --- PACKET 2 (0x11): GPS, Battery, Speed, Channels 5-6 ---
             elif packet_id == 0x11:
-                # Format: I(Lat), I(Lon), B(Sat), B(Bat), B(Ch5), B(Ch6), h(HSpeed), h(VSpeed)
-                # I=4, B=1, h=2. Toplam: 4+4+1+1+1+1+2+2 = 16 Byte.
-                vals = struct.unpack('<IIBBBBhh', payload)
+                # Format:
+                # i (Lat int32)
+                # i (Lon int32)
+                # B (Sats uint8)
+                # B (Bat uint8)
+                # B (CH5 uint8)
+                # B (CH6 uint8)
+                # h (HSpeed int16)
+                # h (VSpeed int16)
+                vals = struct.unpack('<iiBBBBhh', payload)
                 
-                telemetry = {
-                    'lat': vals[0],  
+                self.telemetry_received.emit({
+                    'lat': vals[0],  # Ham değer (genelde 1e7 ile çarpılmış olur)
                     'lon': vals[1],
                     'sats': vals[2],
-                    'bat': vals[3],
+                    'bat': vals[3],  # Percentage
                     'ch5': vals[4],
                     'ch6': vals[5],
                     'hspeed': vals[6],
                     'vspeed': vals[7]
-                }
-                self.telemetry_received.emit(telemetry)
+                })
 
-            # --- PID Verileri ---
+            # --- PACKET 3 (0x12): ID, Free, Channels 7-8 ---
+            elif packet_id == 0x12:
+                # Sadece ilk 6 byte dolu (Model ID, Free, CH7, CH8), kalanı 0
+                vals = struct.unpack('<hhBB', payload[:6])
+                
+                self.telemetry_received.emit({
+                    'model_id': vals[0],
+                    'free_1': vals[1],
+                    'ch7': vals[2],
+                    'ch8': vals[3]
+                })
+
+            # --- PID PACKETS ---
             elif packet_id in PID_IDS:
-                # Format: float, float, float, float (4x4 = 16 Byte)
                 vals = struct.unpack('<ffff', payload)
                 self.pid_received.emit(packet_id, vals[0], vals[1], vals[2], vals[3])
-
+                
         except struct.error as e:
-            print(f"Paket Ayrıştırma Hatası (ID: {packet_id}): {e}")
+            print(f"Parse Error: {e}")
+
+# --- YENİ WIDGET: Telemetry Card ---
+class TelemetryCard(QFrame):
+    def __init__(self, title, unit=""):
+        super().__init__()
+        self.setFrameShape(QFrame.StyledPanel)
+        self.setStyleSheet("""
+            QFrame {
+                background-color: #181825;
+                border: 1px solid #313244;
+                border-radius: 8px;
+            }
+        """)
+        self.unit = unit
+        
+        layout = QVBoxLayout()
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(2)
+
+        self.lbl_title = QLabel(title)
+        self.lbl_title.setStyleSheet("color: #7f849c; font-size: 11px; font-weight: bold; border: none;")
+        self.lbl_title.setAlignment(Qt.AlignCenter)
+
+        self.lbl_value = QLabel("0.00")
+        self.lbl_value.setStyleSheet("color: #89dceb; font-size: 20px; font-weight: bold; font-family: 'Consolas'; border: none;")
+        self.lbl_value.setAlignment(Qt.AlignCenter)
+
+        layout.addWidget(self.lbl_title)
+        layout.addWidget(self.lbl_value)
+        self.setLayout(layout)
+
+    def set_value(self, value):
+        if isinstance(value, float):
+            txt = f"{value:.2f}"
+        else:
+            txt = str(value)
+        
+        if self.unit:
+            txt += f" <span style='font-size:10px; color:#585b70;'>{self.unit}</span>"
+            
+        self.lbl_value.setText(txt)
 
 class PIDWidget(QWidget):
     def __init__(self, pid_id, name, serial_worker):
@@ -191,27 +334,39 @@ class PIDWidget(QWidget):
         self.pid_id = pid_id
         self.worker = serial_worker
         layout = QGridLayout()
+        layout.setSpacing(15)
+        layout.setContentsMargins(20, 20, 20, 20)
         
         self.inputs = {}
-        # P, I, D, E alanları
         for idx, label in enumerate(['P', 'I', 'D', 'E']):
-            lbl = QLabel(f"{label}:")
+            lbl = QLabel(f"{label} GAIN")
+            lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            
             spn = QDoubleSpinBox()
             spn.setRange(-5000.0, 5000.0)
             spn.setDecimals(4)
             spn.setSingleStep(0.01)
+            spn.setMinimumHeight(35)
+            
             layout.addWidget(lbl, idx, 0)
             layout.addWidget(spn, idx, 1)
             self.inputs[label] = spn
 
-        btn_send = QPushButton("Gönder")
+        btn_container = QHBoxLayout()
+        
+        btn_send = QPushButton("GÜNCELLE")
+        btn_send.setObjectName("actionBtn")
+        btn_send.setMinimumHeight(40)
         btn_send.clicked.connect(self.send_values)
-        layout.addWidget(btn_send, 4, 0, 1, 2)
-
-        btn_read = QPushButton("Oku")
+        
+        btn_read = QPushButton("OKU")
+        btn_read.setMinimumHeight(40)
         btn_read.clicked.connect(self.read_values)
-        layout.addWidget(btn_read, 5, 0, 1, 2)
+        
+        btn_container.addWidget(btn_read)
+        btn_container.addWidget(btn_send)
 
+        layout.addLayout(btn_container, 4, 0, 1, 2)
         self.setLayout(layout)
 
     def send_values(self):
@@ -235,8 +390,9 @@ class PIDWidget(QWidget):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("STM32 Telemetri - KONTROL İSTASYONU")
-        self.resize(1100, 600)
+        self.setWindowTitle("STM32 GCS | PRO SERIES")
+        self.resize(1200, 750)
+        self.setStyleSheet(STYLESHEET)
 
         self.worker = SerialWorker()
         self.worker.connection_status.connect(self.handle_connection_status)
@@ -246,59 +402,86 @@ class MainWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
+        main_layout.setContentsMargins(20, 20, 20, 20)
+        main_layout.setSpacing(20)
 
-        # --- Üst Bar (Bağlantı) ---
-        top_layout = QHBoxLayout()
-        self.combo_ports = QComboBox()
-        self.btn_refresh = QPushButton("Port Yenile")
-        self.btn_refresh.clicked.connect(self.refresh_ports)
-        self.btn_connect = QPushButton("Bağlan")
-        self.btn_connect.setCheckable(True)
-        self.btn_connect.clicked.connect(self.toggle_connection)
+        # --- HEADER BÖLÜMÜ ---
+        header_layout = QHBoxLayout()
         
-        top_layout.addWidget(QLabel("Port:"))
-        top_layout.addWidget(self.combo_ports)
-        top_layout.addWidget(self.btn_refresh)
-        top_layout.addWidget(self.btn_connect)
-        main_layout.addLayout(top_layout)
+        title_lbl = QLabel("AERO CONTROL STATION")
+        title_lbl.setStyleSheet("font-size: 22px; font-weight: 900; color: #cdd6f4; letter-spacing: 2px;")
+        
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        
+        self.combo_ports = QComboBox()
+        self.combo_ports.setMinimumWidth(150)
+        self.combo_ports.setMinimumHeight(35)
+        
+        self.btn_refresh = QPushButton("⟳")
+        self.btn_refresh.setFixedSize(35, 35)
+        self.btn_refresh.clicked.connect(self.refresh_ports)
+        
+        self.btn_connect = QPushButton("BAĞLAN")
+        self.btn_connect.setObjectName("connectBtn")
+        self.btn_connect.setCheckable(True)
+        self.btn_connect.setMinimumHeight(35)
+        self.btn_connect.setMinimumWidth(120)
+        self.btn_connect.clicked.connect(self.toggle_connection)
 
-        # --- İçerik Bölümü ---
+        header_layout.addWidget(title_lbl)
+        header_layout.addWidget(spacer)
+        header_layout.addWidget(QLabel("PORT:"))
+        header_layout.addWidget(self.combo_ports)
+        header_layout.addWidget(self.btn_refresh)
+        header_layout.addWidget(self.btn_connect)
+        
+        main_layout.addLayout(header_layout)
+
+        # --- ÇİZGİ ---
+        line = QFrame()
+        line.setFrameShape(QFrame.HLine)
+        line.setFrameShadow(QFrame.Sunken)
+        line.setStyleSheet("background-color: #313244;")
+        main_layout.addWidget(line)
+
+        # --- İÇERİK ---
         content_layout = QHBoxLayout()
 
-        # 1. Telemetri Paneli
-        tel_group = QGroupBox("Canlı Veriler")
+        # SOL: Telemetri Grid
+        tel_group = QGroupBox("FLIGHT DATA")
         tel_layout = QGridLayout()
-        self.tel_labels = {}
+        tel_layout.setSpacing(10)
+        self.cards = {}
         
-        # Etiket İsimleri ve Ekranda Görünen Adları
+        # Sensor tanımları (Key, Title, Unit)
+        # Yeni pakete göre güncellendi
         sensor_map = [
-            ('roll', 'Roll Açısı'), ('pitch', 'Pitch Açısı'), ('yaw', 'Yaw Açısı'),
-            ('altitude', 'Yükseklik'), ('lat', 'Enlem'), ('lon', 'Boylam'),
-            ('sats', 'Uydu Sayısı'), ('bat', 'Batarya %'),
-            ('hspeed', 'Yatay Hız'), ('vspeed', 'Dikey Hız'),
-            ('ch1', 'CH1 (Roll)'), ('ch2', 'CH2 (Pit)'),
-            ('ch3', 'CH3 (Thr)'), ('ch4', 'CH4 (Yaw)'),
-            ('ch5', 'CH5 (Mod)'), ('ch6', 'CH6 (Aux)')
+            # Packet 1 Verileri
+            ('roll', 'ROLL', 'deg'), ('pitch', 'PITCH', 'deg'), ('yaw', 'YAW', 'deg'), ('altitude', 'ALTITUDE', 'm'),
+            # Packet 2 Verileri
+            ('hspeed', 'H. SPEED', 'm/s'), ('vspeed', 'V. SPEED', 'm/s'), ('sats', 'SATS', '#'), ('bat', 'BATTERY', '%'),
+            ('lat', 'LATITUDE', ''), ('lon', 'LONGITUDE', ''), 
+            # Packet 3 Verileri
+            ('model_id', 'MODEL ID', ''), ('free_1', 'FREE VAR', ''),
+            # PWM Kanalları
+            ('ch1', 'CH1 (R-H)', ''), ('ch2', 'CH2 (R-V)', ''), ('ch3', 'CH3 (L-H)', ''), ('ch4', 'CH4 (L-V)', ''),
+            ('ch5', 'CH5 (MODE)', ''), ('ch6', 'CH6 (FUNC)', ''), ('ch7', 'CH7', ''), ('ch8', 'CH8', '')
         ]
 
-        for i, (key, text) in enumerate(sensor_map):
-            lbl_name = QLabel(text + ":")
-            lbl_val = QLabel("0")
-            # Değerleri daha okunaklı yapmak için stil
-            lbl_val.setStyleSheet("font-weight: bold; color: #2ecc71; font-size: 14px;")
-            
-            self.tel_labels[key] = lbl_val
-            
-            row = i // 2
-            col = (i % 2) * 2
-            tel_layout.addWidget(lbl_name, row, col)
-            tel_layout.addWidget(lbl_val, row, col+1)
+        # 4 Sütunlu Grid Oluşturma
+        for i, (key, title, unit) in enumerate(sensor_map):
+            card = TelemetryCard(title, unit)
+            self.cards[key] = card
+            row = i // 4
+            col = i % 4
+            tel_layout.addWidget(card, row, col)
 
         tel_group.setLayout(tel_layout)
-        content_layout.addWidget(tel_group, 1)
+        content_layout.addWidget(tel_group, 65)
 
-        # 2. PID Ayarları
-        pid_group = QGroupBox("PID Parametreleri")
+        # SAĞ: PID Kontrol
+        pid_group = QGroupBox("TUNING")
         pid_layout = QVBoxLayout()
         
         self.tabs = QTabWidget()
@@ -310,15 +493,21 @@ class MainWindow(QMainWindow):
             
         pid_layout.addWidget(self.tabs)
         
-        btn_read_all = QPushButton("Tüm PID Verilerini Getir")
-        btn_read_all.setStyleSheet("background-color: #3498db; color: white; font-weight: bold;")
+        btn_read_all = QPushButton("TÜM PARAMETRELERİ GETİR")
+        btn_read_all.setObjectName("actionBtn")
+        btn_read_all.setMinimumHeight(45)
         btn_read_all.clicked.connect(self.worker.request_all_pids)
         pid_layout.addWidget(btn_read_all)
 
         pid_group.setLayout(pid_layout)
-        content_layout.addWidget(pid_group, 2)
+        content_layout.addWidget(pid_group, 35)
 
         main_layout.addLayout(content_layout)
+        
+        # STATUS BAR
+        self.statusBar().setStyleSheet("color: #a6adc8; background: #181825;")
+        self.statusBar().showMessage("Ready.")
+        
         self.refresh_ports()
 
     def refresh_ports(self):
@@ -334,23 +523,28 @@ class MainWindow(QMainWindow):
                 self.btn_connect.setChecked(False)
                 return
             self.worker.connect_serial(port, 115200)
+            self.btn_connect.style().unpolish(self.btn_connect)
+            self.btn_connect.style().polish(self.btn_connect)
+            self.btn_connect.setText("BAĞLANTIYI KES")
         else:
             self.worker.disconnect_serial()
+            self.btn_connect.setText("BAĞLAN")
+            self.btn_connect.style().unpolish(self.btn_connect)
+            self.btn_connect.style().polish(self.btn_connect)
 
     def handle_connection_status(self, connected, msg):
-        self.btn_connect.setChecked(connected)
-        self.btn_connect.setText("Bağlantıyı Kes" if connected else "Bağlan")
-        self.btn_connect.setStyleSheet("background-color: #e74c3c; color: white;" if connected else "")
+        if not connected and self.btn_connect.isChecked():
+            self.btn_connect.setChecked(False)
+            self.btn_connect.setText("BAĞLAN")
+            self.btn_connect.style().unpolish(self.btn_connect)
+            self.btn_connect.style().polish(self.btn_connect)
+        
         self.statusBar().showMessage(msg)
 
     def update_telemetry(self, data):
-        # Sözlükteki verileri GUI etiketlerine yaz
         for key, val in data.items():
-            if key in self.tel_labels:
-                if isinstance(val, float):
-                    self.tel_labels[key].setText(f"{val:.2f}")
-                else:
-                    self.tel_labels[key].setText(str(val))
+            if key in self.cards:
+                self.cards[key].set_value(val)
 
     def update_pid_tab(self, pid_id, p, i, d, e):
         if pid_id in self.pid_widgets:
