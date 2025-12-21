@@ -1,8 +1,8 @@
 /*
  * telemetry.c
- *	Last touch: Dec 19, 2025
+ *	Last touch: Dec 21, 2025
  *  Created on: Aug 7, 2025
- *      Author: kadir
+ *  	Author: kadir
  */
 
 #include "stm32f4xx_hal.h"
@@ -11,7 +11,7 @@
 #include <string.h>
 
 UART_HandleTypeDef *telemetry_huart;
-uint8_t telemetry_tx_buf[40];
+uint8_t telemetry_tx_buf[60];
 uint8_t telemetry_rx_buf[20];
 uint8_t telemetry_rx_cplt_flag;
 
@@ -63,15 +63,15 @@ void Encode_Packet2(unsigned char* telemetry_tx_buf)
 
     telemetry_tx_buf[2] = 0x11;
 
-    telemetry_tx_buf[3] = (uint32_t)(MSG_Latitude);
-    telemetry_tx_buf[4] = (uint32_t)(MSG_Latitude) >> 8;
-    telemetry_tx_buf[5] = (uint32_t)(MSG_Latitude) >> 16;
-    telemetry_tx_buf[6] = (uint32_t)(MSG_Latitude) >> 24;
+    telemetry_tx_buf[3] = (int32_t)(MSG_Latitude);
+    telemetry_tx_buf[4] = (int32_t)(MSG_Latitude) >> 8;
+    telemetry_tx_buf[5] = (int32_t)(MSG_Latitude) >> 16;
+    telemetry_tx_buf[6] = (int32_t)(MSG_Latitude) >> 24;
 
-    telemetry_tx_buf[7] = (uint32_t)(MSG_Longitude);
-    telemetry_tx_buf[8] = (uint32_t)(MSG_Longitude) >> 8;
-    telemetry_tx_buf[9] = (uint32_t)(MSG_Longitude) >> 16;
-    telemetry_tx_buf[10] = (uint32_t)(MSG_Longitude) >> 24;
+    telemetry_tx_buf[7] = (int32_t)(MSG_Longitude);
+    telemetry_tx_buf[8] = (int32_t)(MSG_Longitude) >> 8;
+    telemetry_tx_buf[9] = (int32_t)(MSG_Longitude) >> 16;
+    telemetry_tx_buf[10] = (int32_t)(MSG_Longitude) >> 24;
 
     telemetry_tx_buf[11] = (uint8_t)(MSG_Connected_Satellites);
 
@@ -92,7 +92,40 @@ void Encode_Packet2(unsigned char* telemetry_tx_buf)
     for(int i = 0; i < 19; i++) telemetry_tx_buf[19] -= telemetry_tx_buf[i];
 }
 
-// PID Area
+void Encode_Packet3(unsigned char* telemetry_tx_buf)
+{
+	telemetry_tx_buf[0] = 0x46;
+    telemetry_tx_buf[1] = 0x43;
+
+    telemetry_tx_buf[2] = 0x12;
+
+    telemetry_tx_buf[3] = (int16_t)(MSG_Model_ID);
+    telemetry_tx_buf[4] = (int16_t)(MSG_Model_ID) >> 8;
+
+    telemetry_tx_buf[5] = (int16_t)(MSG_FREE_1);
+    telemetry_tx_buf[6] = (int16_t)(MSG_FREE_1) >> 8;
+
+    telemetry_tx_buf[7] = (uint8_t)(MSG_PW_Channel_7);
+
+    telemetry_tx_buf[8] = (uint8_t)(MSG_PW_Channel_8);
+
+    telemetry_tx_buf[9]  = 0x00;
+    telemetry_tx_buf[10] = 0x00;
+    telemetry_tx_buf[11] = 0x00;
+    telemetry_tx_buf[12] = 0x00;
+    telemetry_tx_buf[13] = 0x00;
+    telemetry_tx_buf[14] = 0x00;
+    telemetry_tx_buf[15] = 0x00;
+    telemetry_tx_buf[16] = 0x00;
+    telemetry_tx_buf[17] = 0x00;
+    telemetry_tx_buf[18] = 0x00;
+
+    telemetry_tx_buf[19] = 0xff;
+
+    for(int i = 0; i < 19; i++) telemetry_tx_buf[19] -= telemetry_tx_buf[i];
+}
+
+// PID Begin
 
 float p_1_1, p_1_2, p_1_3, p_1_4; // pid_Kp_roll_rate,   pid_Ki_roll_rate,   pid_Kd_roll_rate,   pid_p_gain_roll_angle
 float p_2_1, p_2_2, p_2_3, p_2_4; // pid_Kp_pitch_rate,  pid_Ki_pitch_rate,  pid_Kd_pitch_rate,  pid_p_gain_pitch_angle
@@ -117,35 +150,4 @@ void Encode_Msg_PID_Gain(unsigned char* telemetry_tx_buf, unsigned char id, floa
 	for(int i = 0; i < 19; i++) telemetry_tx_buf[19] -= telemetry_tx_buf[i];
 }
 
-
-/*
-float pid_Kp_roll_rate;
-float pid_Ki_roll_rate;
-float pid_Kd_roll_rate;
-float pid_p_gain_roll_angle;
-
-float pid_Kp_pitch_rate;
-float pid_Ki_pitch_rate;
-float pid_Kd_pitch_rate;
-float pid_p_gain_pitch_angle;
-
-float pid_Kp_yaw_rate;
-float pid_Ki_yaw_rate;
-float pid_Kd_yaw_rate;
-float pid_p_gain_yaw_angle;
-
-float pid_Kp_height_rate;
-float pid_Ki_height_rate;
-float pid_Kd_height_rate;
-float pid_Kp_height;
-
-float pid_Kp_north_rate;
-float pid_Ki_north_rate;
-float pid_Kd_north_rate;
-float pid_Kp_north;
-
-float pid_Kp_east_rate;
-float pid_Ki_east_rate;
-float pid_Kd_east_rate;
-float pid_Kp_east;
-*/
+// PID End

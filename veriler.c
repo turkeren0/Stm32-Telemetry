@@ -28,3 +28,9 @@ uint8_t MSG_PW_Channel_6 = 2 ;
 
 int16_t MSG_Horizontal_Speed = 89 ;
 int16_t MSG_Vertical_Speed = 38 ;
+
+int16_t MSG_Model_ID = 00001 ;
+int16_t MSG_FREE_1 = 20202 ;
+
+uint8_t MSG_PW_Channel_7 = 4 ;
+uint8_t MSG_PW_Channel_8 = 3 ;

@@ -29,4 +29,10 @@ extern uint8_t MSG_PW_Channel_6;
 extern int16_t MSG_Horizontal_Speed;
 extern int16_t MSG_Vertical_Speed;
 
+extern int16_t MSG_Model_ID;
+extern int16_t MSG_FREE_1;
+
+extern uint8_t MSG_PW_Channel_7;
+extern uint8_t MSG_PW_Channel_8;
+
 #endif /* INC_VERILER_H_ */

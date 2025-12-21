@@ -101,40 +101,14 @@ int main(void)
   MX_TIM7_Init();
   /* USER CODE BEGIN 2 */
 
-  EP_Init();
-
+  EP_Init();	// PID - Bellek Baslat
 
   HAL_UART_Receive_IT(&huart2, &uart2_rx_data, 1);
   LL_TIM_EnableCounter(TIM7);
   LL_TIM_EnableIT_UPDATE(TIM7);
 
+
   // PID ile alakalı kısım
-  /* ESKİ
-  EP_PIDGain_Read(0, &roll_in_kp, &roll_in_ki, &roll_in_kd, &roll_in_ke);
-  Encode_Msg_PID_Gain(&telemetry_tx_buf[0], 0, roll_in_kp, roll_in_ki, roll_in_kd, roll_in_ke);
-  HAL_UART_Transmit(&huart2, &telemetry_tx_buf[0], 20, 10);
-
-  EP_PIDGain_Read(1, &roll_out_kp, &roll_out_ki, &roll_out_kd, &roll_out_ke);
-  Encode_Msg_PID_Gain(&telemetry_tx_buf[0], 1, roll_out_kp, roll_out_ki, roll_out_kd, roll_out_ke);
-  HAL_UART_Transmit(&huart2, &telemetry_tx_buf[0], 20, 10);
-
-  EP_PIDGain_Read(2, &pitch_in_kp, &pitch_in_ki, &pitch_in_kd, &pitch_in_ke);
-  Encode_Msg_PID_Gain(&telemetry_tx_buf[0], 2, pitch_in_kp, pitch_in_ki, pitch_in_kd, pitch_in_ke);
-  HAL_UART_Transmit(&huart2, &telemetry_tx_buf[0], 20, 10);
-
-  EP_PIDGain_Read(3, &pitch_out_kp, &pitch_out_ki, &pitch_out_kd, &pitch_out_ke);
-  Encode_Msg_PID_Gain(&telemetry_tx_buf[0], 3, pitch_out_kp, pitch_out_ki, pitch_out_kd, pitch_out_ke);
-  HAL_UART_Transmit(&huart2, &telemetry_tx_buf[0], 20, 10);
-
-  EP_PIDGain_Read(4, &yaw_heading_kp, &yaw_heading_ki, &yaw_heading_kd, &yaw_heading_ke);
-  Encode_Msg_PID_Gain(&telemetry_tx_buf[0], 4, yaw_heading_kp, yaw_heading_ki, yaw_heading_kd, yaw_heading_ke);
-  HAL_UART_Transmit(&huart2, &telemetry_tx_buf[0], 20, 10);
-
-  EP_PIDGain_Read(5, &yaw_rate_kp, &yaw_rate_ki, &yaw_rate_kd, &yaw_rate_ke);
-  Encode_Msg_PID_Gain(&telemetry_tx_buf[0], 5, yaw_rate_kp, yaw_rate_ki, yaw_rate_kd, yaw_rate_ke);
-  HAL_UART_Transmit(&huart2, &telemetry_tx_buf[0], 20, 10);
-  ESKİ SONA ERDİ */
-
 
   EP_PIDGain_Read(0, &p_1_1, &p_1_2, &p_1_3, &p_1_4);
   Encode_Msg_PID_Gain(&telemetry_tx_buf[0], 0, p_1_1, p_1_2, p_1_3, p_1_4);
@@ -171,6 +145,7 @@ int main(void)
   {
     /* USER CODE END WHILE */
     /* USER CODE BEGIN 3 */
+
 
 	  if(telemetry_rx_cplt_flag == 1)
 	  {
@@ -306,7 +281,8 @@ int main(void)
 		  tim7_100ms_flag = 0;
 		  Encode_Packet1(&telemetry_tx_buf[0]);
 		  Encode_Packet2(&telemetry_tx_buf[20]);
-		  HAL_UART_Transmit_IT(&huart2, &telemetry_tx_buf[0], 40);
+		  Encode_Packet3(&telemetry_tx_buf[40]);
+		  HAL_UART_Transmit_IT(&huart2, &telemetry_tx_buf[0], 60);
 	  }
   }
   /* USER CODE END 3 */
@@ -477,6 +453,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 
 	if(huart->Instance == USART2)
 	{
+
 		HAL_UART_Receive_IT(&huart2, &uart2_rx_data, 1);
 
 		switch(cnt)

@@ -13,18 +13,17 @@
 extern uint8_t uart2_rx_data;
 extern uint8_t tim7_20ms_flag;
 extern uint8_t tim7_100ms_flag;
-extern uint8_t telemetry_tx_buf[40];
+extern uint8_t telemetry_tx_buf[60];
 
 void Telemetry_Init(UART_HandleTypeDef *huart);
 void Encode_Packet1(unsigned char* telemetry_tx_buf);
 void Encode_Packet2(unsigned char* telemetry_tx_buf);
+void Encode_Packet3(unsigned char* telemetry_tx_buf);
 
-//   P I D   A R E A
+// PID Begin
 
 extern uint8_t telemetry_rx_buf[20];
 extern uint8_t telemetry_rx_cplt_flag;
-
-// PID Katsayilari
 
 /* Group 1: Roll In */
 extern float p_1_1; // roll_in_kp
