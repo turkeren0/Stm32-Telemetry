@@ -1,4 +1,4 @@
-# Stm32-Telemetry-System
+# Stm32 Telemetry System
 
 Bu projede STM32 NUCLEO-F446RE kartı ile bilgisayar arasında UART üzerinden haberleşme sağlanmaktadır.
 Telemetri verileri, non-blocking yöntemle belirli periyotlarda paketler halinde bilgisayara iletilir.
