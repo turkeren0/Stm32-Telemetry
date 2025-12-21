@@ -8,6 +8,7 @@ PID katsayıları hem okunabilir hem de Flash hafızaya yazılarak kalıcı hale
 Ayrıca projede, PyQt kullanılarak geliştirilmiş bir test ve kontrol arayüzü bulunmaktadır.
 
 🖥️ PyQt Test Arayüzü
+
 Projede yer alan PyQt tabanlı arayüz ile:
 Anlık telemetri verileri görüntülenebilir.
 Mevcut PID katsayıları karttan okunabilir.
