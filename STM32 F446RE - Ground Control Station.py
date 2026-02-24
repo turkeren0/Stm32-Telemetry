@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
 """
 Updated for New C Protocol (Packet 1, 2, 3)
+Fixed: Spyder/IDE Serial Port Locking Issue via closeEvent
 """
 
 import sys
 import struct
+import time
 import serial
 import serial.tools.list_ports
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QHBoxLayout, QLabel, QComboBox, QPushButton, 
                              QGroupBox, QGridLayout, QTabWidget, QDoubleSpinBox, 
-                             QFrame, QSizePolicy, QSpacerItem)
+                             QFrame, QSizePolicy, QSpacerItem, QMessageBox)
 from PyQt5.QtCore import QThread, pyqtSignal, Qt
 
 # --- İletişim Protokolü Tanımları ---
@@ -133,15 +135,24 @@ class SerialWorker(QThread):
     def connect_serial(self, port, baud):
         self.port = port
         self.baud = baud
-        self.start()
+        if not self.isRunning():
+            self.start()
 
     def disconnect_serial(self):
         self.is_running = False
-        if self.ser:
-            self.ser.close()
+        # Thread döngüsünün bitmesini beklemeden hemen kapatmıyoruz, 
+        # run metodunun bitmesini bekleyeceğiz ama acil durum için:
+        if self.ser and self.ser.is_open:
+            try:
+                self.ser.close()
+            except:
+                pass
         self.connection_status.emit(False, "Bağlantı Kesildi")
 
     def send_packet(self, payload_without_header):
+        if not self.ser or not self.ser.is_open:
+            return
+
         packet = bytearray([HEADER_1, HEADER_2]) + bytearray(payload_without_header)
         current_len = len(packet)
         if current_len < 19:
@@ -157,18 +168,15 @@ class SerialWorker(QThread):
         packet.append(chksum)
         
         try:
-            if self.ser and self.ser.is_open:
-                self.ser.write(packet)
+            self.ser.write(packet)
         except Exception as e:
             print(f"Yazma Hatası: {e}")
 
     def send_pid_update(self, pid_id, p, i, d, e):
-        # Payload size must be handled carefully, assumed generic float structure here
         payload = struct.pack('<Bffff', pid_id, p, i, d, e)
         self.send_packet(payload)
 
     def request_pid_read(self, pid_id):
-        # PID Okuma isteği
         payload = struct.pack('<BB15s', 0x10, pid_id, b'\x00'*15)
         self.send_packet(payload)
         
@@ -180,11 +188,19 @@ class SerialWorker(QThread):
             self.ser = serial.Serial(self.port, self.baud, timeout=0.1)
             self.is_running = True
             self.connection_status.emit(True, f"CONNECTED: {self.port}")
+        except serial.SerialException as e:
+            err_msg = str(e)
+            if "Access is denied" in err_msg:
+                self.connection_status.emit(False, "HATA: Port Erişim Reddedildi (Spyder Kernel Resetleyin)")
+            else:
+                self.connection_status.emit(False, f"Bağlantı Hatası: {err_msg}")
+            return
         except Exception as e:
             self.connection_status.emit(False, str(e))
             return
 
         buffer = bytearray()
+        
         while self.is_running and self.ser.is_open:
             try:
                 if self.ser.in_waiting:
@@ -199,8 +215,7 @@ class SerialWorker(QThread):
                         
                         packet = buffer[:PACKET_SIZE]
                         
-                        # Checksum Kontrolü (C koduyla uyumlu)
-                        # C Kodu: telemetry_tx_buf[19] = 0xff; for(i<19) buf[19] -= buf[i];
+                        # Checksum Kontrolü
                         chksum = 0xFF
                         for i in range(19):
                             chksum -= packet[i]
@@ -210,12 +225,18 @@ class SerialWorker(QThread):
                             self.parse_packet(packet)
                             buffer = buffer[PACKET_SIZE:]
                         else:
-                            # Hatalı checksum, bir byte kaydır
                             buffer.pop(0)
                 else:
-                    self.msleep(5)
+                    self.msleep(10) # CPU kullanımını düşürmek için bekleme
             except Exception as e:
+                # Seri port hatası (örn: kablo çekildi)
+                print(f"Loop Error: {e}")
                 self.is_running = False
+                break
+        
+        # While döngüsü bittiğinde portu temiz kapat
+        if self.ser and self.ser.is_open:
+            self.ser.close()
 
     def parse_packet(self, packet):
         packet_id = packet[2]
@@ -224,59 +245,31 @@ class SerialWorker(QThread):
         try:
             # --- PACKET 1 (0x10): Attitude & Channels 1-4 ---
             if packet_id == 0x10:
-                # Format: < (Little Endian)
-                # h (Roll short)
-                # h (Pitch short)
-                # H (Yaw unsigned short)
-                # h (Alt short)
-                # h (CH1), h (CH2), h (CH3), h (CH4)
                 vals = struct.unpack('<hhHhhhhh', payload)
-                
                 self.telemetry_received.emit({
                     'roll': vals[0] / 100.0,
                     'pitch': vals[1] / 100.0,
                     'yaw': vals[2] / 100.0,
                     'altitude': vals[3] / 10.0,
-                    'ch1': vals[4],
-                    'ch2': vals[5],
-                    'ch3': vals[6],
-                    'ch4': vals[7]
+                    'ch1': vals[4], 'ch2': vals[5], 'ch3': vals[6], 'ch4': vals[7]
                 })
 
             # --- PACKET 2 (0x11): GPS, Battery, Speed, Channels 5-6 ---
             elif packet_id == 0x11:
-                # Format:
-                # i (Lat int32)
-                # i (Lon int32)
-                # B (Sats uint8)
-                # B (Bat uint8)
-                # B (CH5 uint8)
-                # B (CH6 uint8)
-                # h (HSpeed int16)
-                # h (VSpeed int16)
                 vals = struct.unpack('<iiBBBBhh', payload)
-                
                 self.telemetry_received.emit({
-                    'lat': vals[0],  # Ham değer (genelde 1e7 ile çarpılmış olur)
-                    'lon': vals[1],
-                    'sats': vals[2],
-                    'bat': vals[3],  # Percentage
-                    'ch5': vals[4],
-                    'ch6': vals[5],
-                    'hspeed': vals[6],
-                    'vspeed': vals[7]
+                    'lat': vals[0], 'lon': vals[1],
+                    'sats': vals[2], 'bat': vals[3],
+                    'ch5': vals[4], 'ch6': vals[5],
+                    'hspeed': vals[6], 'vspeed': vals[7]
                 })
 
             # --- PACKET 3 (0x12): ID, Free, Channels 7-8 ---
             elif packet_id == 0x12:
-                # Sadece ilk 6 byte dolu (Model ID, Free, CH7, CH8), kalanı 0
                 vals = struct.unpack('<hhBB', payload[:6])
-                
                 self.telemetry_received.emit({
-                    'model_id': vals[0],
-                    'free_1': vals[1],
-                    'ch7': vals[2],
-                    'ch8': vals[3]
+                    'model_id': vals[0], 'free_1': vals[1],
+                    'ch7': vals[2], 'ch8': vals[3]
                 })
 
             # --- PID PACKETS ---
@@ -287,7 +280,7 @@ class SerialWorker(QThread):
         except struct.error as e:
             print(f"Parse Error: {e}")
 
-# --- YENİ WIDGET: Telemetry Card ---
+# --- WIDGET: Telemetry Card ---
 class TelemetryCard(QFrame):
     def __init__(self, title, unit=""):
         super().__init__()
@@ -454,8 +447,6 @@ class MainWindow(QMainWindow):
         tel_layout.setSpacing(10)
         self.cards = {}
         
-        # Sensor tanımları (Key, Title, Unit)
-        # Yeni pakete göre güncellendi
         sensor_map = [
             # Packet 1 Verileri
             ('roll', 'ROLL', 'deg'), ('pitch', 'PITCH', 'deg'), ('yaw', 'YAW', 'deg'), ('altitude', 'ALTITUDE', 'm'),
@@ -465,11 +456,10 @@ class MainWindow(QMainWindow):
             # Packet 3 Verileri
             ('model_id', 'MODEL ID', ''), ('free_1', 'FREE VAR', ''),
             # PWM Kanalları
-            ('ch1', 'CH1 (R-H)', ''), ('ch2', 'CH2 (R-V)', ''), ('ch3', 'CH3 (L-H)', ''), ('ch4', 'CH4 (L-V)', ''),
-            ('ch5', 'CH5 (MODE)', ''), ('ch6', 'CH6 (FUNC)', ''), ('ch7', 'CH7', ''), ('ch8', 'CH8', '')
+            ('ch1', 'CH1', ''), ('ch2', 'CH2', ''), ('ch3', 'CH3', ''), ('ch4', 'CH4', ''),
+            ('ch5', 'CH5', ''), ('ch6', 'CH6', ''), ('ch7', 'CH7', ''), ('ch8', 'CH8', '')
         ]
 
-        # 4 Sütunlu Grid Oluşturma
         for i, (key, title, unit) in enumerate(sensor_map):
             card = TelemetryCard(title, unit)
             self.cards[key] = card
@@ -523,19 +513,18 @@ class MainWindow(QMainWindow):
                 self.btn_connect.setChecked(False)
                 return
             self.worker.connect_serial(port, 115200)
-            self.btn_connect.style().unpolish(self.btn_connect)
-            self.btn_connect.style().polish(self.btn_connect)
             self.btn_connect.setText("BAĞLANTIYI KES")
         else:
             self.worker.disconnect_serial()
             self.btn_connect.setText("BAĞLAN")
-            self.btn_connect.style().unpolish(self.btn_connect)
-            self.btn_connect.style().polish(self.btn_connect)
 
     def handle_connection_status(self, connected, msg):
+        # Bağlantı başarısız olursa butonu eski haline getir
         if not connected and self.btn_connect.isChecked():
             self.btn_connect.setChecked(False)
             self.btn_connect.setText("BAĞLAN")
+            
+            # Still güncellemesi (polish/unpolish)
             self.btn_connect.style().unpolish(self.btn_connect)
             self.btn_connect.style().polish(self.btn_connect)
         
@@ -549,6 +538,17 @@ class MainWindow(QMainWindow):
     def update_pid_tab(self, pid_id, p, i, d, e):
         if pid_id in self.pid_widgets:
             self.pid_widgets[pid_id].update_values(p, i, d, e)
+
+    # --- ÖNEMLİ: SPYDER PORT KİLİTLENMESİNİ ENGELLEYEN KISIM ---
+    def closeEvent(self, event):
+        """Uygulama kapatılırken seri portu ve thread'i serbest bırakır."""
+        print("Kapatılıyor, portlar temizleniyor...")
+        if self.worker.isRunning():
+            self.worker.disconnect_serial() # While döngüsünü kır
+            self.worker.quit()              # Thread event loop'unu durdur
+            self.worker.wait(1000)          # Max 1 sn thread'in kapanmasını bekle
+        
+        event.accept()
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
